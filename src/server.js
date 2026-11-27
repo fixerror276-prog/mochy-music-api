@@ -309,18 +309,81 @@ app.get('/api/charts', async (req, res) => {
 app.get('/api/debug-player', async (req, res) => {
   const id = req.query.id || 'xTvyyoF_LZY';
   try {
-    const { getVisitorData, callInnerTube, CLIENT_VISIONOS, CLIENT_IOS } = require('./innertube');
+    const { getVisitorData, callInnerTube } = require('./innertube');
     const visitor = await getVisitorData();
     
     const results = {};
     const clients = [
-      { name: 'VISIONOS', client: CLIENT_VISIONOS, origin: 'https://www.youtube.com' },
-      { name: 'IOS', client: CLIENT_IOS, origin: 'https://music.youtube.com' }
+      {
+        name: 'TVHTML5_SIMPLY_EMBEDDED',
+        client: {
+          clientName: 'TVHTML5_SIMPLY_EMBEDDED_PLAYER',
+          clientVersion: '2.0',
+          clientId: '85',
+          userAgent: 'Mozilla/5.0 (PlayStation; PlayStation 4/12.02) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.4 Safari/605.1.15'
+        },
+        origin: 'https://www.youtube.com',
+        embed: true
+      },
+      {
+        name: 'ANDROID_VR_1_61',
+        client: {
+          clientName: 'ANDROID_VR',
+          clientVersion: '1.61.48',
+          clientId: '28',
+          userAgent: 'com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12; en_US; Oculus Quest 3; Build/SQ3A.220605.009.A1; Cronet/132.0.6808.3)',
+          osName: 'Android',
+          osVersion: '12',
+          deviceMake: 'Oculus',
+          deviceModel: 'Quest 3',
+          androidSdkVersion: '32'
+        },
+        origin: 'https://www.youtube.com'
+      },
+      {
+        name: 'WEB_CREATOR',
+        client: {
+          clientName: 'WEB_CREATOR',
+          clientVersion: '1.20260708.06.00',
+          clientId: '62',
+          userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+        },
+        origin: 'https://music.youtube.com'
+      },
+      {
+        name: 'ANDROID_CREATOR',
+        client: {
+          clientName: 'ANDROID_CREATOR',
+          clientVersion: '25.03.101',
+          clientId: '14',
+          userAgent: 'com.google.android.apps.youtube.creator/25.03.101 (Linux; U; Android 15; en_US; Pixel 9 Pro Fold; Build/AP3A.241005.015.A2; Cronet/132.0.6779.0)',
+          osName: 'Android',
+          osVersion: '15',
+          deviceMake: 'Google',
+          deviceModel: 'Pixel 9 Pro Fold',
+          androidSdkVersion: '35'
+        },
+        origin: 'https://www.youtube.com'
+      },
+      {
+        name: 'MWEB',
+        client: {
+          clientName: 'MWEB',
+          clientVersion: '2.20240708.00.00',
+          clientId: '2',
+          userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1'
+        },
+        origin: 'https://m.youtube.com'
+      }
     ];
 
     for (const c of clients) {
       try {
-        const resp = await callInnerTube('player', { videoId: id }, c.client, c.origin);
+        const body = { videoId: id };
+        if (c.embed) {
+          body.context = { thirdParty: { embedUrl: 'https://www.youtube.com/watch?v=' + id } };
+        }
+        const resp = await callInnerTube('player', body, c.client, c.origin);
         const playability = resp.playabilityStatus || {};
         const formats = (resp.streamingData?.adaptiveFormats || []).concat(resp.streamingData?.formats || []);
         const audio = formats.filter(f => (f.mimeType || '').includes('audio') && f.url);
