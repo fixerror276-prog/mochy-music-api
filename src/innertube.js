@@ -646,6 +646,11 @@ async function getCharts() {
 }
 
 module.exports = {
+  getVisitorData,
+  callInnerTube,
+  CLIENT_VISIONOS,
+  CLIENT_IOS,
+  CLIENT_WEB_REMIX,
   searchMusic,
   getSearchSuggestions,
   getSongDetailsAndStream,

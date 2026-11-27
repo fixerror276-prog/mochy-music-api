@@ -310,6 +310,71 @@ app.use((req, res) => {
   res.status(404).json({ error: 'Endpoint not found', path: req.path });
 });
 
+// Debug player endpoint for live diagnostics
+app.get('/api/debug-player', async (req, res) => {
+  const id = req.query.id || 'xTvyyoF_LZY';
+  try {
+    const { getVisitorData, callInnerTube, CLIENT_VISIONOS, CLIENT_IOS, CLIENT_WEB_REMIX } = require('./innertube');
+    const visitor = await getVisitorData();
+    
+    const results = {};
+    const clients = [
+      { name: 'VISIONOS', client: CLIENT_VISIONOS, origin: 'https://www.youtube.com' },
+      { name: 'IOS', client: CLIENT_IOS, origin: 'https://music.youtube.com' },
+      {
+        name: 'ANDROID_VR',
+        client: {
+          clientName: 'ANDROID_VR',
+          clientVersion: '1.61.48',
+          clientId: '28',
+          userAgent: 'com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12; en_US; Oculus Quest 3; Build/SQ3A.220605.009.A1; Cronet/132.0.6808.3)',
+          osName: 'Android',
+          osVersion: '12',
+          deviceMake: 'Oculus',
+          deviceModel: 'Quest 3',
+          androidSdkVersion: '32'
+        },
+        origin: 'https://www.youtube.com'
+      },
+      {
+        name: 'TV_EMBEDDED',
+        client: {
+          clientName: 'TVHTML5_SIMPLY_EMBEDDED_PLAYER',
+          clientVersion: '2.0',
+          clientId: '85',
+          userAgent: 'Mozilla/5.0 (PlayStation; PlayStation 4/12.02) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.4 Safari/605.1.15'
+        },
+        origin: 'https://www.youtube.com'
+      }
+    ];
+
+    for (const c of clients) {
+      try {
+        const body = { videoId: id };
+        if (c.name === 'TV_EMBEDDED') {
+          body.context = { thirdParty: { embedUrl: 'https://www.youtube.com/watch?v=' + id } };
+        }
+        const resp = await callInnerTube('player', body, c.client, c.origin);
+        const playability = resp.playabilityStatus || {};
+        const formats = (resp.streamingData?.adaptiveFormats || []).concat(resp.streamingData?.formats || []);
+        const audio = formats.filter(f => (f.mimeType || '').includes('audio') && f.url);
+        results[c.name] = {
+          playabilityStatus: playability.status,
+          reason: playability.reason,
+          audioStreams: audio.length,
+          sampleUrl: audio[0]?.url ? audio[0].url.substring(0, 60) + '...' : null
+        };
+      } catch (err) {
+        results[c.name] = { error: err.message };
+      }
+    }
+
+    res.json({ id, visitor, results });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Standalone server mode
 if (require.main === module) {
   const PORT = process.env.PORT || 3000;
