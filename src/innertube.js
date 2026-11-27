@@ -22,18 +22,80 @@ const CLIENT_IOS = {
   userAgent: 'com.google.ios.youtube/21.03.1 (iPhone16,2; U; CPU iOS 18_2 like Mac OS X;)'
 };
 
+let cachedVisitorData = null;
+let visitorDataExpiry = 0;
+
+/**
+ * Mint and maintain a visitorData session token like Mochy-Music
+ */
+async function getVisitorData() {
+  if (cachedVisitorData && Date.now() < visitorDataExpiry) {
+    return cachedVisitorData;
+  }
+  try {
+    const res = await fetch('https://www.youtube.com/youtubei/v1/visitor_id', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': CLIENT_WEB_REMIX.userAgent
+      },
+      body: JSON.stringify({
+        context: {
+          client: {
+            clientName: 'WEB',
+            clientVersion: '2.20240708.00.00',
+            gl: 'US',
+            hl: 'en'
+          }
+        }
+      })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const visitor = data.responseContext?.visitorData;
+      if (visitor) {
+        cachedVisitorData = visitor;
+        visitorDataExpiry = Date.now() + 86400 * 1000; // 24 hours
+        return visitor;
+      }
+    }
+  } catch (err) {
+    // If visitor_id fails, continue without visitorData
+  }
+  return null;
+}
+
+const CLIENT_VISIONOS = {
+  clientName: 'VISIONOS',
+  clientVersion: '1.04',
+  clientId: '101',
+  userAgent: 'com.google.visionos.youtube/1.04(RealityDevice17,1; U; CPU visionOS 26_6_0 like Mac OS X; US)',
+  osName: 'visionOS',
+  osVersion: '26.6.0.23O770',
+  deviceMake: 'Apple',
+  deviceModel: 'RealityDevice17,1',
+  clientScreen: 'WATCH',
+  platform: 'MOBILE',
+  apiFormatVersion: '2'
+};
+
 /**
  * Perform an InnerTube POST request
  */
 async function callInnerTube(endpoint, body, client = CLIENT_WEB_REMIX, origin = YTM_ORIGIN) {
+  const visitorData = await getVisitorData();
   const url = `${origin}/youtubei/v1/${endpoint}?prettyPrint=false`;
   const headers = {
     'Content-Type': 'application/json',
     'User-Agent': client.userAgent,
     'X-YouTube-Client-Name': client.clientId,
     'X-YouTube-Client-Version': client.clientVersion,
-    'X-Goog-Api-Format-Version': '1'
+    'X-Goog-Api-Format-Version': client.apiFormatVersion || '1'
   };
+
+  if (visitorData) {
+    headers['X-Goog-Visitor-Id'] = visitorData;
+  }
 
   if (origin === YTM_ORIGIN) {
     headers['Origin'] = YTM_ORIGIN;
@@ -47,7 +109,13 @@ async function callInnerTube(endpoint, body, client = CLIENT_WEB_REMIX, origin =
         clientVersion: client.clientVersion,
         gl: 'US',
         hl: 'en',
-        ...(client.osVersion ? { osVersion: client.osVersion } : {})
+        ...(client.osName ? { osName: client.osName } : {}),
+        ...(client.osVersion ? { osVersion: client.osVersion } : {}),
+        ...(client.deviceMake ? { deviceMake: client.deviceMake } : {}),
+        ...(client.deviceModel ? { deviceModel: client.deviceModel } : {}),
+        ...(client.clientScreen ? { clientScreen: client.clientScreen } : {}),
+        ...(client.platform ? { platform: client.platform } : {}),
+        ...(visitorData ? { visitorData } : {})
       }
     },
     ...body
@@ -306,23 +374,40 @@ async function getSearchSuggestions(query) {
 }
 
 /**
- * Get Song Details and Direct Streaming URLs using validated iOS Client
+ * Get Song Details and Direct Streaming URLs with client fallback
  */
 async function getSongDetailsAndStream(videoId) {
   const cacheKey = `song:${videoId}`;
   const cached = cache.get(cacheKey);
   if (cached) return cached;
 
-  const playerResponse = await callInnerTube('player', { videoId }, CLIENT_IOS, YT_ORIGIN);
+  // Try VISIONOS first, fallback to IOS
+  let playerResponse = null;
+  let playability = null;
 
-  const videoDetails = playerResponse.videoDetails || {};
-  const playability = playerResponse.playabilityStatus || {};
-
-  if (playability.status && playability.status !== 'OK') {
-    throw new Error(`Song is not playable: ${playability.reason || playability.status}`);
+  try {
+    playerResponse = await callInnerTube('player', { videoId }, CLIENT_VISIONOS, YT_ORIGIN);
+    playability = playerResponse?.playabilityStatus || {};
+  } catch (err) {
+    // Continue to fallback
   }
 
-  const streamingData = playerResponse.streamingData || {};
+  if (!playerResponse || playability.status !== 'OK') {
+    try {
+      playerResponse = await callInnerTube('player', { videoId }, CLIENT_IOS, YTM_ORIGIN);
+      playability = playerResponse?.playabilityStatus || {};
+    } catch (err2) {
+      // Continue
+    }
+  }
+
+  const videoDetails = playerResponse?.videoDetails || {};
+
+  if (!playability || (playability.status && playability.status !== 'OK')) {
+    throw new Error(`Song is not playable: ${playability?.reason || playability?.status || 'Unknown error'}`);
+  }
+
+  const streamingData = playerResponse?.streamingData || {};
   const adaptiveFormats = streamingData.adaptiveFormats || [];
   const normalFormats = streamingData.formats || [];
   const allFormats = [...adaptiveFormats, ...normalFormats];
@@ -349,7 +434,6 @@ async function getSongDetailsAndStream(videoId) {
     .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
 
   const bestAudio = audioStreams[0] || null;
-
   const thumbs = getThumbnails(videoDetails.thumbnail);
 
   const result = {
