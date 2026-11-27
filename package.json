@@ -1,0 +1,30 @@
+{
+  "name": "mochy-music-api",
+  "version": "1.0.0",
+  "description": "High-performance Node.js REST API for Mochy Music - Search, Details, Streams, Lyrics, and Explore",
+  "main": "api/index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node src/server.js",
+    "test": "node test/test-local.js"
+  },
+  "keywords": [
+    "music",
+    "api",
+    "mochy-music",
+    "innertube",
+    "streaming",
+    "lyrics",
+    "vercel"
+  ],
+  "author": "fixerror276-prog",
+  "license": "MIT",
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
