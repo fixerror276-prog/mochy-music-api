@@ -469,20 +469,40 @@ async function getRelatedTracks(videoId) {
   const cached = cache.get(cacheKey);
   if (cached) return cached;
 
-  const response = await callInnerTube('next', { videoId, isAudioOnly: true }, CLIENT_WEB_REMIX);
+  let response = null;
+  try {
+    response = await callInnerTube('next', { videoId, playlistId: `RDAMVM${videoId}`, isAudioOnly: true }, CLIENT_WEB_REMIX);
+  } catch (err) {
+    try {
+      response = await callInnerTube('next', { videoId, isAudioOnly: true }, CLIENT_WEB_REMIX);
+    } catch (err2) {
+      throw err;
+    }
+  }
 
   const tabs = response.contents?.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer?.watchNextTabbedResultsRenderer?.tabs || [];
   const queueRenderer = tabs[0]?.tabRenderer?.content?.musicQueueRenderer;
   const items = queueRenderer?.content?.playlistPanelRenderer?.contents || [];
 
-  const tracks = items.map(i => {
+  const seenIds = new Set([videoId]);
+  const seenTitles = new Set();
+  const cleanTitle = (str) => String(str || '').toLowerCase().replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^a-z0-9]/g, '').trim();
+
+  const tracks = [];
+  for (const i of items) {
     const r = i.playlistPanelVideoRenderer;
-    if (!r) return null;
+    if (!r || !r.videoId || seenIds.has(r.videoId)) continue;
     const title = getText(r.title);
+    if (!title) continue;
+    const cTitle = cleanTitle(title);
+    if (cTitle && seenTitles.has(cTitle)) continue;
+    if (cTitle) seenTitles.add(cTitle);
+    seenIds.add(r.videoId);
+
     const artist = getText(r.longBylineText) || getText(r.shortBylineText);
     const duration = getText(r.lengthText);
     const thumbs = getThumbnails(r.thumbnail);
-    return {
+    tracks.push({
       id: r.videoId,
       title,
       artist,
@@ -490,8 +510,8 @@ async function getRelatedTracks(videoId) {
       durationSeconds: parseDurationText(duration),
       thumbnails: thumbs,
       thumbnail: thumbs.length > 0 ? thumbs[thumbs.length - 1].url : null
-    };
-  }).filter(Boolean);
+    });
+  }
 
   const result = {
     videoId,
